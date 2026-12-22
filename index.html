@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>포르테피아노 콘서트홀 음향 — 좌석마다 달라지는 소리를 3D로 듣는 Gemini 웹앱</title>
+<meta name="description" content="가상의 3D 콘서트홀에서 좌석을 클릭하면 직접음·초기 반사음·잔향이 실시간으로 바뀌는 포르테피아노 음향 시뮬레이터. 모든 소리는 Web Audio로 직접 합성하고, Gemini가 좌석 음향을 해설·추천합니다. 무료, 설치 없음.">
+<meta name="keywords" content="콘서트홀 음향, 좌석별 음향, 잔향 시간, RT60, C80, 이미지 소스법, Web Audio, 포르테피아노, Three.js, Google AI Studio, Gemini API, concert hall acoustics, auralization">
+<link rel="canonical" href="https://djai32521.github.io/Fortepiano_Hall_Acoustics/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="포르테피아노 콘서트홀 음향 — 좌석마다 다른 소리를 3D로">
+<meta property="og:description" content="좌석을 클릭하면 소리가 바뀐다. 이미지 소스 반사음 + 합성 잔향 + Gemini 음향 해설. 무료, 설치 없음.">
+<meta property="og:url" content="https://djai32521.github.io/Fortepiano_Hall_Acoustics/">
+<meta property="og:image" content="https://djai32521.github.io/Fortepiano_Hall_Acoustics/og.png">
+<meta name="theme-color" content="#1a1012">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎹</text></svg>">
+<link rel="stylesheet" href="styles.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebApplication","name":"포르테피아노 콘서트홀 음향 (Fortepiano Hall Acoustics)","url":"https://djai32521.github.io/Fortepiano_Hall_Acoustics/","applicationCategory":"MultimediaApplication","operatingSystem":"Web","inLanguage":["ko","en"],"offers":{"@type":"Offer","price":"0","priceCurrency":"KRW"},"description":"가상의 3D 콘서트홀에서 좌석별로 달라지는 포르테피아노 소리를 Web Audio로 합성해 들려주고, Google AI Studio의 Gemini API가 좌석 음향을 해설·추천하는 웹앱"}
+</script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">🎹</span><div><b data-i18n="appName">포르테피아노 콘서트홀 음향</b><small data-i18n="tagline">Google AI Studio · Gemini로 만든 좌석별 음향 시뮬레이터</small></div></div>
+  <div class="tools">
+    <button id="langBtn" class="ghost" aria-label="language">EN</button>
+    <button id="keyBtn" class="ghost" data-i18n="apiKey">API 키</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="stagewrap">
+    <div id="view" class="view" aria-label="3D concert hall">
+      <div class="hud tl">
+        <div class="hall"><b data-i18n="hallName">클랑발트 홀</b><span data-i18n="hallSub">가상의 슈박스형 실내악 홀 · 594석</span></div>
+        <div id="hover" class="hoverTip"></div>
+      </div>
+      <div class="hud tr">
+        <label class="sel"><span data-i18n="heat">좌석 색상</span>
+          <select id="heatSel"></select></label>
+      </div>
+      <div class="hud bl">
+        <div class="seg" id="camSeg">
+          <button data-cam="overview" class="on" data-i18n="camOverview">전체 보기</button>
+          <button data-cam="seat" data-i18n="camSeat">좌석 시점</button>
+          <button data-cam="stage" data-i18n="camStage">무대 시점</button>
+        </div>
+      </div>
+      <div class="hud br"><div id="legend" class="legend"></div></div>
+      <div id="loading" class="loading" data-i18n="loading">3D 홀을 불러오는 중…</div>
+    </div>
+    <p class="hint" data-i18n="hint">좌석을 클릭하면 그 자리의 소리로 바뀝니다 · 드래그로 회전, 휠로 확대 · 선은 첫 반사음 경로</p>
+  </section>
+
+  <aside class="panel">
+    <section class="card player">
+      <div class="head"><h3 data-i18n="player">연주</h3><span class="pill" id="modePill"></span></div>
+      <select id="pieceSel" aria-label="piece"></select>
+      <div class="row">
+        <button id="playBtn" class="primary" data-i18n="play">▶ 연주 듣기</button>
+        <div class="seg sm" id="modeSeg">
+          <button data-mode="hall" class="on" data-i18n="modeHall">홀 음향</button>
+          <button data-mode="dry" data-i18n="modeDry">직접음만</button>
+        </div>
+      </div>
+      <div class="row">
+        <label class="slider"><span data-i18n="tempo">템포</span><input id="tempo" type="range" min="0.6" max="1.4" step="0.05" value="1"><b id="tempoV">100%</b></label>
+        <label class="chk"><input id="loopChk" type="checkbox"> <span data-i18n="loop">반복</span></label>
+      </div>
+      <div class="meter"><i id="meter"></i></div>
+    </section>
+
+    <section class="card seat">
+      <div class="head">
+        <div><small class="muted" data-i18n="seatNow">지금 듣는 좌석</small><h2 id="seatId">—</h2><span id="seatWhere" class="muted"></span></div>
+        <div class="score"><b id="seatScore">—</b><small data-i18n="score">좌석 점수</small></div>
+      </div>
+      <div id="metrics" class="metrics"></div>
+      <div class="echo">
+        <div class="head"><h4 data-i18n="echogram">에코그램 (직접음 이후 200ms)</h4><span class="muted sm" data-i18n="echoNote">막대 = 반사음, 곡선 = 잔향</span></div>
+        <canvas id="echo" width="640" height="200"></canvas>
+      </div>
+    </section>
+
+    <section class="card ab">
+      <div class="head"><h3 data-i18n="abTitle">A/B 좌석 비교</h3><button id="abSwap" class="ghost sm" data-i18n="abSwap">A ⇄ B 전환</button></div>
+      <div class="abgrid">
+        <div class="abslot" id="slotA"><b>A</b><span>—</span><button class="ghost sm" data-ab="A" data-i18n="setHere">현재 좌석 지정</button></div>
+        <div class="abslot" id="slotB"><b>B</b><span>—</span><button class="ghost sm" data-ab="B" data-i18n="setHere">현재 좌석 지정</button></div>
+      </div>
+      <p class="muted sm" data-i18n="abHelp">연주 중에 전환하면 같은 순간을 두 좌석에서 번갈아 들을 수 있습니다.</p>
+    </section>
+
+    <section class="card ai">
+      <div class="head"><h3 data-i18n="aiTitle">AI 음향 해설가</h3><button id="aiSeatBtn" class="primary sm" data-i18n="aiSeat">이 좌석 해설</button></div>
+      <div id="aiOut" class="aiOut muted" data-i18n="aiEmpty">좌석을 고르고 버튼을 누르면 Gemini가 지표를 읽고 이 자리의 소리를 설명합니다.</div>
+      <label class="prefLbl" data-i18n="prefLbl">원하는 소리를 말하면 좌석을 추천해 드려요</label>
+      <textarea id="pref" rows="2"></textarea>
+      <div class="row"><button id="aiRecBtn" class="ghost" data-i18n="aiRec">AI 좌석 추천</button><span id="aiSrc" class="muted sm"></span></div>
+      <div id="recOut" class="recOut"></div>
+    </section>
+
+    <section class="card settings">
+      <h3 data-i18n="hallSettings">홀 설정</h3>
+      <div class="sgrid">
+        <label><span data-i18n="material">벽 마감</span><select id="matSel"></select></label>
+        <label><span data-i18n="lid">피아노 뚜껑</span><select id="lidSel"></select></label>
+        <label class="slider wide"><span data-i18n="occupancy">관객 점유율</span><input id="occ" type="range" min="0" max="100" step="5" value="80"><b id="occV">80%</b></label>
+      </div>
+      <div class="rt" id="rtOut"></div>
+    </section>
+  </aside>
+</main>
+
+<footer>
+  <span data-i18n="foot">모든 소리는 브라우저에서 직접 합성합니다(녹음 파일 없음). 홀은 가상이며 음향 지표는 교육용 간이 모델입니다. API 키는 이 브라우저(localStorage)에만 저장됩니다.</span>
+  <a href="https://github.com/djai32521/Fortepiano_Hall_Acoustics" target="_blank" rel="noopener">GitHub</a>
+</footer>
+
+<dialog id="keyDlg">
+  <form method="dialog">
+    <h3 data-i18n="keyTitle">Gemini API 키 설정</h3>
+    <p class="muted" data-i18n="keyHelp">Google AI Studio(aistudio.google.com) → Get API key에서 무료로 발급받을 수 있습니다.</p>
+    <label>API Key<input id="keyIn" type="password" placeholder="AIza..." autocomplete="off"></label>
+    <label><span data-i18n="model">모델</span><input id="modelIn" placeholder="gemini-2.5-flash"></label>
+    <div class="row end"><button value="cancel" class="ghost" data-i18n="cancel">취소</button><button id="keySave" value="ok" class="primary" data-i18n="save">저장</button></div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast"></div>
+<script src="i18n.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
